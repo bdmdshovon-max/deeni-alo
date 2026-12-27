@@ -106,20 +106,20 @@ input{font-family:inherit}
     let prayerTab = 'prayer', prayerLoc = null, prayerLocBusy = false, prayerLocAt = 0;
     try { const _pt = localStorage.getItem('prayerTab'); prayerTab = (_pt === 'ramadan' || _pt === 'quran') ? _pt : 'prayer'; prayerLoc = JSON.parse(localStorage.getItem('prayerLocV1') || 'null'); } catch (e) {}
     function setPrayerTab(tab) { prayerTab = (tab === 'ramadan' || tab === 'quran') ? tab : 'prayer'; if (prayerTab !== 'quran') { stopQuranAudio(); stopDuaVoice(); } try { localStorage.setItem('prayerTab', prayerTab); } catch (e) {} render(); }
-    function loadPrayerLoc() {
+    function loadPrayerLoc(force) {
         const nowMs = Date.now();
-        if (prayerLocBusy || nowMs - prayerLocAt < 60000 || !navigator.geolocation) return;
+        if (prayerLocBusy || (!force && nowMs - prayerLocAt < 60000) || !navigator.geolocation) return;
         prayerLocAt = nowMs; prayerLocBusy = true;
         navigator.geolocation.getCurrentPosition(async pos => {
             prayerLocBusy = false;
             const la = +pos.coords.latitude.toFixed(4), lo = +pos.coords.longitude.toFixed(4);
-            const moved = !prayerLoc || Math.abs(prayerLoc.lat - la) > 0.05 || Math.abs(prayerLoc.lon - lo) > 0.05;
+            const moved = !prayerLoc || Math.abs(prayerLoc.lat - la) > 0.01 || Math.abs(prayerLoc.lon - lo) > 0.01;
             let name = moved ? '' : prayerLoc.name;
             if (moved) { try { const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=bn&lat=' + la + '&lon=' + lo); const j = await r.json(), a = j.address || {}; name = a.city || a.town || a.village || a.county || a.state_district || a.state || j.name || ''; } catch (e) {} }
             prayerLoc = { lat: la, lon: lo, name: name || 'বর্তমান লোকেশন' };
             try { localStorage.setItem('prayerLocV1', JSON.stringify(prayerLoc)); } catch (e) {}
             render(); if (window.DeeniAloBridge && prayerLoc) { try { DeeniAloBridge.setLocation(prayerLoc.lat, prayerLoc.lon, prayerLoc.name || ''); } catch (e) {} }
-        }, () => { prayerLocBusy = false; }, { timeout: 8000, maximumAge: 300000 });
+        }, () => { prayerLocBusy = false; }, { timeout: 8000, maximumAge: force ? 0 : 60000 });
     }
     function prayerTimes(date) {
         const rad = Math.PI / 180, lat = prayerLoc ? prayerLoc.lat : 24.3745, lon = prayerLoc ? prayerLoc.lon : 88.6042;
@@ -481,7 +481,13 @@ input{font-family:inherit}
     if (window.DeeniAloBridge) { const b = document.getElementById('apk-box'); if (b) b.style.display = 'none'; }
     render();
     loadPrayerLoc();
+    // Place changed while travelling: re-detect on return to the app and
+    // every 5 minutes, so times/azan follow the current place.
+    window.__deeniLocUpdated = () => loadPrayerLoc(true);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) loadPrayerLoc(true); });
+    window.addEventListener('focus', () => loadPrayerLoc(true));
     setInterval(() => { if (prayerTab !== 'quran') render(); }, 60000);
+    setInterval(() => loadPrayerLoc(true), 300000);
 </script>
 </body>
 </html>
